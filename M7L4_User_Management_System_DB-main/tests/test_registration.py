@@ -1,0 +1,78 @@
+import pytest
+import sqlite3
+import os
+from registration.registration import create_db, add_user, authenticate_user, display_users
+
+@pytest.fixture(scope="module")
+def setup_database():
+    """Фикстура для настройки базы данных перед тестами и её очистки после."""
+    create_db()
+    yield
+    try:
+        os.remove('users.db')
+    except PermissionError:
+        pass
+
+@pytest.fixture
+def connection():
+    """Фикстура для получения соединения с базой данных и его закрытия после теста."""
+    conn = sqlite3.connect('users.db')
+    yield conn
+    conn.close()
+
+
+def test_create_db(setup_database, connection):
+    """Тест создания базы данных и таблицы пользователей."""
+    cursor = connection.cursor()
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users';")
+    table_exists = cursor.fetchone()
+    assert table_exists, "Таблица 'users' должна существовать в базе данных."
+
+def test_add_new_user(setup_database, connection):
+    """Тест добавления нового пользователя."""
+    add_user('testuser', 'testuser@example.com', 'password123')
+    cursor = connection.cursor()
+    cursor.execute("SELECT * FROM users WHERE username='testuser';")
+    user = cursor.fetchone()
+    assert user, "Пользователь должен быть добавлен в базу данных."
+
+# Возможные варианты тестов:
+"""
+Тест добавления пользователя с существующим логином.
+Тест успешной аутентификации пользователя.
+Тест аутентификации несуществующего пользователя.
+Тест аутентификации пользователя с неправильным паролем.
+Тест отображения списка пользователей.
+"""
+def test_add_existing_user(setup_database):
+    """Тест добавления пользователя с существующим логином."""
+    assert add_user("duplicate", "dup@mail.com", "123") is True
+    assert add_user("duplicate", "another@mail.com", "456") is False
+
+
+def test_authenticate_success(setup_database):
+    """Тест успешной аутентификации пользователя."""
+    add_user("auth_user", "auth@mail.com", "password")
+    assert authenticate_user("auth_user", "password") is True
+
+
+def test_authenticate_nonexistent_user(setup_database):
+    """Тест аутентификации несуществующего пользователя."""
+    assert authenticate_user("unknown", "password") is False
+
+
+def test_authenticate_wrong_password(setup_database):
+    """Тест аутентификации с неправильным паролем."""
+    add_user("user2", "user2@mail.com", "correct_password")
+    assert authenticate_user("user2", "wrong_password") is False
+
+
+def test_display_users(setup_database, capsys):
+    """Тест отображения списка пользователей."""
+    add_user("display_user", "display@mail.com", "12345")
+
+    display_users()
+
+    captured = capsys.readouterr()
+    assert "display_user" in captured.out
+    assert "display@mail.com" in captured.out
